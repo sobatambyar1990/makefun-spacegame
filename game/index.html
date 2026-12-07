@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Vela Drift — Starfall Salvage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #04060f; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: #e8ecff; }
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1280px; height: 800px;
+    transform: translate(-50%, -50%);
+    transform-origin: center center;
+    background: #070b1d;
+  }
+  #game-canvas { position: absolute; left: 0; top: 0; width: 952px; height: 800px; display: block; }
+
+  /* Top HUD bar over the map. */
+  #hud {
+    position: absolute; left: 0; top: 0; width: 952px; height: 46px;
+    display: flex; align-items: center; gap: 14px; padding: 0 14px;
+    background: rgba(4, 8, 22, 0.82); border-bottom: 1px solid rgba(140, 160, 255, 0.25);
+    font-family: monospace; font-size: 14px; z-index: 5;
+  }
+  #hud .stat { font-weight: bold; white-space: nowrap; }
+  #hud-lumina { color: #ffd76a; }
+  .bar-wrap { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .bar { width: 110px; height: 12px; background: #1a2340; border: 1px solid #3a4a7a; border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; transition: width 0.2s; }
+  #hud-fuel-bar { background: #ffb340; }
+  #hud-fuel-bar.low { background: #ff4040; animation: blink 0.7s steps(2) infinite; }
+  #hud-hull-bar { background: #5ec8e8; }
+  @keyframes blink { 50% { opacity: 0.45; } }
+  #hud-sites { color: #9fd8ff; }
+  #objective { margin-left: auto; font-size: 12px; color: #b9c2e8; white-space: nowrap; }
+
+  /* Right panel: ship's log, checklist, controls. */
+  #panel {
+    position: absolute; left: 952px; top: 0; width: 328px; height: 800px;
+    background: rgba(6, 10, 28, 0.94); border-left: 1px solid rgba(140, 160, 255, 0.25);
+    padding: 14px; z-index: 5; overflow: hidden;
+  }
+  #panel h1 { font-size: 17px; letter-spacing: 1px; color: #ffd76a; margin-bottom: 2px; }
+  #panel .sub { font-size: 12px; color: #9aa5d0; margin-bottom: 14px; }
+  #panel h2 { font-size: 13px; letter-spacing: 1px; color: #9fd8ff; margin: 12px 0 6px;
+    border-bottom: 1px solid rgba(140, 160, 255, 0.25); padding-bottom: 4px; }
+  #log-list { list-style: none; font-size: 12.5px; line-height: 1.45; }
+  #log-list li { padding: 5px 0 5px 14px; position: relative; color: #d5dbf5; }
+  #log-list li::before { content: "▸"; position: absolute; left: 0; color: #ffd76a; }
+  #log-list li:first-child { color: #ffffff; font-weight: bold; }
+  #checklist { list-style: none; font-size: 13px; line-height: 1.8; }
+  #controls-help { font-size: 12px; line-height: 1.7; color: #b9c2e8; }
+  #controls-help b { color: #ffd76a; font-family: monospace; }
+  #mute-btn {
+    margin-top: 14px; width: 100%; padding: 8px; cursor: pointer;
+    background: #16204a; color: #e8ecff; border: 1px solid #3a4a7a; border-radius: 6px;
+    font-size: 13px;
+  }
+  #mute-btn:hover { background: #1e2c60; }
+
+  /* ORIN dialogue, bottom-left of the map. */
+  #dialogue {
+    position: absolute; left: 14px; bottom: 14px; width: 560px; min-height: 64px;
+    background: rgba(4, 8, 22, 0.85); border: 1px solid rgba(255, 215, 106, 0.45);
+    border-left: 4px solid #ffd76a; border-radius: 6px; padding: 10px 12px; z-index: 6;
+  }
+  #dialogue .who { font-size: 11px; letter-spacing: 2px; color: #ffd76a; font-family: monospace; }
+  #orin-text { font-size: 14px; line-height: 1.45; margin-top: 3px; min-height: 20px; }
+
+  #tooltip {
+    position: absolute; left: 14px; top: 56px; max-width: 500px; display: none;
+    background: rgba(4, 8, 22, 0.88); border: 1px solid rgba(159, 216, 255, 0.5);
+    border-radius: 6px; padding: 8px 10px; font-size: 12.5px; z-index: 6; color: #d5dbf5;
+  }
+
+  .banner {
+    position: absolute; left: 176px; top: 300px; width: 600px; display: none;
+    text-align: center; padding: 22px; border-radius: 10px; z-index: 8;
+    background: rgba(4, 8, 22, 0.92); border: 2px solid #ffd76a;
+    font-size: 16px; line-height: 1.6;
+  }
+  .banner strong { font-size: 26px; letter-spacing: 3px; }
+  .banner span { font-size: 13px; color: #9aa5d0; }
+  .banner.win strong { color: #8fe388; }
+  .banner.lose { border-color: #ff6060; }
+  .banner.lose strong { color: #ff7070; }
+
+  #paused-banner {
+    position: absolute; left: 376px; top: 46px; display: none; z-index: 8;
+    background: rgba(4, 8, 22, 0.9); border: 1px solid #ffd76a; border-radius: 6px;
+    padding: 8px 16px; font-family: monospace; letter-spacing: 3px; color: #ffd76a;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game-canvas" width="952" height="800"></canvas>
+
+  <div id="hud">
+    <span class="stat" id="hud-lumina">✦ Lumina 0 / 60</span>
+    <span class="bar-wrap"><span class="bar"><div id="hud-fuel-bar" style="width:100%"></div></span><span id="hud-fuel-text">Fuel 100</span></span>
+    <span class="bar-wrap"><span class="bar"><div id="hud-hull-bar" style="width:100%"></div></span><span id="hud-hull-text">Hull 100%</span></span>
+    <span class="stat" id="hud-sites">Sites 0 / 6</span>
+    <span id="objective">Chart 5 sites · collect 60 Lumina · dock at Port Vela</span>
+  </div>
+
+  <div id="tooltip"></div>
+
+  <div id="panel">
+    <h1>THE VELA DRIFT</h1>
+    <div class="sub">Starfall Salvage · Survey ship Kestrel · Ship AI ORIN</div>
+    <h2>SHIP'S LOG</h2>
+    <ul id="log-list"></ul>
+    <h2>SITES TO CHART</h2>
+    <ul id="checklist"></ul>
+    <h2>CONTROLS</h2>
+    <div id="controls-help">
+      <b>W A S D</b> / <b>← ↑ ↓ →</b> thrust<br>
+      <b>Click a site</b> autopilot there &amp; scan<br>
+      <b>E</b> scan / dock &nbsp; <b>P</b> pause<br>
+      <b>Enter</b> / <b>Space</b> next ORIN line<br>
+      <b>M</b> mute &nbsp; <b>R</b> restart
+    </div>
+    <button id="mute-btn">🔊 Sound: on (M)</button>
+  </div>
+
+  <div id="dialogue">
+    <div class="who">ORIN — SHIP AI</div>
+    <div id="orin-text"></div>
+  </div>
+
+  <div id="paused-banner">❚❚ PAUSED — PRESS P</div>
+  <div id="banner" class="banner"></div>
+</div>
+
+<script src="src/config.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/logbook.js"></script>
+<script src="src/world.js"></script>
+<script src="src/render.js"></script>
+<script src="src/input.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
